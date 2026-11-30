@@ -812,59 +812,51 @@ def _lambert_batch_core(
             T0 = (S[idx_all] * (np.sqrt(2.0)/4*np.pi + tau[idx_all]))  # (n,)
             tof_sel = tof[idx_all]                           # (n,)
 
-            # Mask out rows below zero-rev minimum TOF; handled as normal infeasible rows.
-            feasible_ell = tof_sel < Tm141
-            if np.any(feasible_ell):
-                idx_use = idx_all[feasible_ell]
-                Tm141 = Tm141[feasible_ell]
-                Tm138 = Tm138[feasible_ell]
-                Tm1 = Tm1[feasible_ell]
-                Tmhalf = Tmhalf[feasible_ell]
-                T1s2 = T1s2[feasible_ell]
-                T0 = T0[feasible_ell]
-                tof_sel = tof_sel[feasible_ell]
+            # E1-E4 cover the whole elliptic zero-rev range Tp < tof < inf. Per Table 4,
+            # E4 spans k in (-sqrt2, -1.38], i.e. TOF(-1.38) < tof < inf; k = -1.41 is only
+            # its interior fit point, so there is no upper TOF cutoff here.
 
-            # E1: tof >= T0 -> Eq. (44), Z=1/2, α=1, Fi = T(k=1/√2)
-                mE1 = (tof_sel <= T0)
-                if np.any(mE1):
-                    idx = idx_use[mE1]
-                    F0, F1, Fi, Fstar = T0[mE1], Tp[idx], T1s2[mE1], tof[idx]
-                    Z, alpha = 1/2, 1.0
-                    num = Z*(F0 - Fstar)*(F1 - Fi)
-                    den = (Fi - Fstar)*(F1 - F0)*Z + (F0 - Fi)*(F1 - Fstar)
-                    x = np.clip((_safe_div(num, den))**(1/alpha), 0.0, 1.0)
-                    kn, km = 0.0, np.sqrt(2.0)
-                    k0[idx] = kn + (km - kn)*x
+            # E1: Tp < tof <= T0 -> Eq. (44), Z=1/2, α=1, Fi = T(k=1/√2)
+            mE1 = (tof_sel <= T0)
+            if np.any(mE1):
+                idx = idx_all[mE1]
+                F0, F1, Fi, Fstar = T0[mE1], Tp[idx], T1s2[mE1], tof[idx]
+                Z, alpha = 1/2, 1.0
+                num = Z*(F0 - Fstar)*(F1 - Fi)
+                den = (Fi - Fstar)*(F1 - F0)*Z + (F0 - Fi)*(F1 - Fstar)
+                x = np.clip((_safe_div(num, den))**(1/alpha), 0.0, 1.0)
+                kn, km = 0.0, np.sqrt(2.0)
+                k0[idx] = kn + (km - kn)*x
 
-                # E2: Tm1 < tof < T0 -> Eq. (44), Z=1/2, α=1, Fi = T(k=-1/2)
-                mE2 = (tof_sel < Tm1) & (tof_sel > T0)
-                if np.any(mE2):
-                    idx = idx_use[mE2]
-                    F0, F1, Fi, Fstar = T0[mE2], Tm1[mE2], Tmhalf[mE2], tof[idx]
-                    Z, alpha = 0.5, 1.0
-                    num = Z*(F0 - Fstar)*(F1 - Fi)
-                    den = (Fi - Fstar)*(F1 - F0)*Z + (F0 - Fi)*(F1 - Fstar)
-                    x = np.clip((_safe_div(num, den))**(1/alpha), 0.0, 1.0)
-                    kn, km = 0.0, -1.0
-                    k0[idx] = kn + (km - kn)*x
+            # E2: T0 < tof < Tm1 -> Eq. (44), Z=1/2, α=1, Fi = T(k=-1/2)
+            mE2 = (tof_sel < Tm1) & (tof_sel > T0)
+            if np.any(mE2):
+                idx = idx_all[mE2]
+                F0, F1, Fi, Fstar = T0[mE2], Tm1[mE2], Tmhalf[mE2], tof[idx]
+                Z, alpha = 0.5, 1.0
+                num = Z*(F0 - Fstar)*(F1 - Fi)
+                den = (Fi - Fstar)*(F1 - F0)*Z + (F0 - Fi)*(F1 - Fstar)
+                x = np.clip((_safe_div(num, den))**(1/alpha), 0.0, 1.0)
+                kn, km = 0.0, -1.0
+                k0[idx] = kn + (km - kn)*x
 
-                # E3: Tm138 < tof < Tm1 -> Eq. (49)
-                mE3 = (tof_sel < Tm138) & (tof_sel > Tm1)
-                if np.any(mE3):
-                    idx = idx_use[mE3]
-                    c1, c2, c3, c4, alpha = 540649/3125, 256, 1, 1, 16.0
-                    Fn, Fi, Fstar = _safe_div(1.0, Tm1[mE3]), _safe_div(1.0, Tm138[mE3]), _safe_div(1.0, tof[idx])
-                    g1 = Fi*(Fstar - Fn); g2 = Fstar*(Fn - Fi); g3 = Fn*(Fstar - Fi)
-                    k0[idx] = - c4 * np.power(_safe_div((g1*c1 - c3*g3)*c2 + c3*c1*g2, (g3*c1 - c3*g1 - g2*c2)), 1/alpha)
+            # E3: Tm1 < tof < Tm138 -> Eq. (49)
+            mE3 = (tof_sel < Tm138) & (tof_sel > Tm1)
+            if np.any(mE3):
+                idx = idx_all[mE3]
+                c1, c2, c3, c4, alpha = 540649/3125, 256, 1, 1, 16.0
+                Fn, Fi, Fstar = _safe_div(1.0, Tm1[mE3]), _safe_div(1.0, Tm138[mE3]), _safe_div(1.0, tof[idx])
+                g1 = Fi*(Fstar - Fn); g2 = Fstar*(Fn - Fi); g3 = Fn*(Fstar - Fi)
+                k0[idx] = - c4 * np.power(_safe_div((g1*c1 - c3*g3)*c2 + c3*c1*g2, (g3*c1 - c3*g1 - g2*c2)), 1/alpha)
 
-                # E4: Tm141 < tof < Tm138 -> Eq. (49)
-                mE4 = (tof_sel < Tm141) & (tof_sel > Tm138)
-                if np.any(mE4):
-                    idx = idx_use[mE4]
-                    c1, c2, c3, c4, alpha = 49267/27059, 67286/17897, 2813/287443, 4439/3156, 243.0
-                    Fn, Fi, Fstar = _safe_div(1.0, Tm138[mE4]), _safe_div(1.0, Tm141[mE4]), _safe_div(1.0, tof[idx])
-                    g1 = Fi*(Fstar - Fn); g2 = Fstar*(Fn - Fi); g3 = Fn*(Fstar - Fi)
-                    k0[idx] = - c4 * np.power(_safe_div((g1*c1 - c3*g3)*c2 + c3*c1*g2, (g3*c1 - c3*g1 - g2*c2)), 1/alpha)
+            # E4: tof > Tm138 -> Eq. (49); Fi = 1/TOF(-1.41). As tof -> inf, k0 -> -sqrt2.
+            mE4 = (tof_sel > Tm138)
+            if np.any(mE4):
+                idx = idx_all[mE4]
+                c1, c2, c3, c4, alpha = 49267/27059, 67286/17897, 2813/287443, 4439/3156, 243.0
+                Fn, Fi, Fstar = _safe_div(1.0, Tm138[mE4]), _safe_div(1.0, Tm141[mE4]), _safe_div(1.0, tof[idx])
+                g1 = Fi*(Fstar - Fn); g2 = Fstar*(Fn - Fi); g3 = Fn*(Fstar - Fi)
+                k0[idx] = - c4 * np.power(_safe_div((g1*c1 - c3*g3)*c2 + c3*c1*g2, (g3*c1 - c3*g1 - g2*c2)), 1/alpha)
 
         seed_mask = np.isfinite(k0)
         if not np.any(seed_mask):
